@@ -40,8 +40,9 @@
 			post('cc:org', { orgId: orgMatch[1] });
 		}
 
-		// Detect generation start (completion requests)
-		if (url && opts.method === 'POST' && (url.includes('/completion') || url.includes('/retry_completion'))) {
+		// Detect generation start (completion requests). Request objects carry their own method.
+		const method = String(opts.method || (args[0] instanceof Request ? args[0].method : 'GET')).toUpperCase();
+		if (url && method === 'POST' && (url.includes('/completion') || url.includes('/retry_completion'))) {
 			post('cc:generation_start', {});
 		}
 
@@ -126,6 +127,8 @@
 				buffer = lines.pop() || '';
 				for (const line of lines) {
 					if (!line.startsWith('data:')) continue;
+					// Streaming emits hundreds of delta lines; only parse the one we care about.
+					if (!line.includes('message_limit')) continue;
 					const raw = line.slice(5).trim();
 					if (!raw) continue;
 					try {
@@ -138,6 +141,7 @@
 					}
 				}
 			}
+			post('cc:generation_end', {});
 		} catch {
 			// best-effort; don't break claude.ai
 		}

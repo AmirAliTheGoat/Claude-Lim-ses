@@ -159,6 +159,8 @@
 	let currentOrgId = null;
 	let lastHandledPath = null;
 
+	let lastConversationPayloadMs = 0;
+	let generationEndTimer = null;
 	let metricsLoadedFor = null; // conversation id whose metrics are currently shown
 	let metricsSeq = 0; // guards against out-of-order async results
 
@@ -253,6 +255,7 @@
 		updateOrgIdIfNeeded(orgId);
 		if (!data || !Array.isArray(data.chat_messages)) return; // error body or unexpected shape
 
+		lastConversationPayloadMs = Date.now();
 		const seq = ++metricsSeq;
 		const metrics = await CC.tokens.computeConversationMetrics(data);
 		if (seq !== metricsSeq || conversationId !== currentConversationId) return; // superseded
@@ -283,12 +286,24 @@
 		ui.setPendingCache(true);
 	}
 
+	// After a reply finishes, claude.ai usually refetches the conversation itself. If it didn't,
+	// the token count would stay stale until the next navigation, so fetch it ourselves.
+	function handleGenerationEnd() {
+		if (!currentConversationId) return;
+		const endedAt = Date.now();
+		clearTimeout(generationEndTimer);
+		generationEndTimer = setTimeout(() => {
+			if (lastConversationPayloadMs < endedAt) reloadConversation();
+		}, 2500);
+	}
+
 	function handleMessageLimit(messageLimit) {
 		const parsed = parseUsageFromMessageLimit(messageLimit);
 		applyUsageUpdate(parsed, 'sse');
 	}
 
 	CC.bridge.on('cc:generation_start', handleGenerationStart);
+	CC.bridge.on('cc:generation_end', handleGenerationEnd);
 	CC.bridge.on('cc:conversation', handleConversationPayload);
 	CC.bridge.on('cc:message_limit', handleMessageLimit);
 	CC.bridge.on('cc:org', ({ orgId } = {}) => {
