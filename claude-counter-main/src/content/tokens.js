@@ -177,6 +177,12 @@
 
 	const tokenCache = new TokenCache();
 
+	const SLICE_BUDGET_MS = 8;
+	const yieldToUi = () =>
+		typeof scheduler !== 'undefined' && scheduler.yield
+			? scheduler.yield()
+			: new Promise((resolve) => setTimeout(resolve, 0));
+
 	async function computeConversationMetrics(conversation) {
 		const trunk = buildTrunk(conversation);
 		const trunkIds = trunk.map((m) => m.uuid).filter(Boolean);
@@ -184,8 +190,15 @@
 
 		let totalTokens = 0;
 		let lastAssistantMs = null;
+		let sliceStart = performance.now();
 
 		for (const msg of trunk) {
+			// Long chats: don't hold the main thread. Cached messages are free, so this mostly
+			// only kicks in on the first load of a big conversation.
+			if (performance.now() - sliceStart > SLICE_BUDGET_MS) {
+				await yieldToUi();
+				sliceStart = performance.now();
+			}
 			if (msg?.sender === 'assistant' && msg?.created_at) {
 				const msgMs = Date.parse(msg.created_at);
 				if (!lastAssistantMs || msgMs > lastAssistantMs) {

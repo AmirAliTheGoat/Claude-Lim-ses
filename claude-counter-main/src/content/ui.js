@@ -193,7 +193,18 @@
 			let usageReattachPending = false;
 			let headerReattachPending = false;
 
+			let scheduled = false;
 			this.domObserver = new MutationObserver(() => {
+				// Streaming a reply fires thousands of mutations; check at most once per frame.
+				if (scheduled) return;
+				scheduled = true;
+				requestAnimationFrame(() => {
+					scheduled = false;
+					check();
+				});
+			});
+
+			const check = () => {
 				const usageMissing = this.usageLine && !document.contains(this.usageLine);
 				const headerMissing = !document.contains(this.headerContainer);
 
@@ -212,7 +223,7 @@
 						if (el) this.attachHeader();
 					});
 				}
-			});
+			};
 			this.domObserver.observe(document.body, { childList: true, subtree: true });
 		}
 
@@ -537,6 +548,7 @@
 		}
 
 		tick() {
+			if (document.hidden) return; // nobody is looking; recover() resyncs on return
 			// Cache countdown
 			const now = Date.now();
 			if (this.lastCachedUntilMs && this.lastCachedUntilMs > now) {
@@ -557,7 +569,8 @@
 				const idx = this.sessionUsageSpan.textContent.indexOf('· resets in');
 				if (idx !== -1) {
 					const prefix = this.sessionUsageSpan.textContent.slice(0, idx + '· resets in '.length);
-					this.sessionUsageSpan.textContent = `${prefix}${formatResetCountdown(this.sessionResetMs)}`;
+					const next = `${prefix}${formatResetCountdown(this.sessionResetMs)}`;
+					if (next !== this.sessionUsageSpan.textContent) this.sessionUsageSpan.textContent = next;
 				}
 			}
 
@@ -565,7 +578,8 @@
 				const idx = this.weeklyUsageSpan.textContent.indexOf('· resets in');
 				if (idx !== -1) {
 					const prefix = this.weeklyUsageSpan.textContent.slice(0, idx + '· resets in '.length);
-					this.weeklyUsageSpan.textContent = `${prefix}${formatResetCountdown(this.weeklyResetMs)}`;
+					const next = `${prefix}${formatResetCountdown(this.weeklyResetMs)}`;
+					if (next !== this.weeklyUsageSpan.textContent) this.weeklyUsageSpan.textContent = next;
 				}
 			}
 
